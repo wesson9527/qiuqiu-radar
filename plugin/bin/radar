@@ -1,0 +1,7 @@
+#!/bin/bash
+set -eu
+cd "$(dirname "$0")/.."
+for node in "$HOME/.nvm/versions/node/v22.22.0/bin/node" /opt/homebrew/bin/node /usr/local/bin/node "$HOME/Library/Application Support/Antigravity/bin/agy-node"; do
+  if test -x "$node"; then exec "$node" dist/server.cjs; fi
+done
+exec node dist/server.cjs

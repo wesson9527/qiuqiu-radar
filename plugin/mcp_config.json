@@ -1,0 +1,1 @@
+{"mcpServers":{"qiuqiu":{"command":"bash","args":["${PLUGIN_ROOT}/bin/radar"]}}}
