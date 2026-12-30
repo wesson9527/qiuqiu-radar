@@ -1,12 +1,12 @@
 # Qiuqiu Radar · 球球雷达
 
-**依托 OKX Onchain OS 的三链资金雷达**，在 BSC、Base 和 X Layer 扫描发射台新币，筛选聪明钱、KOL 和巨鲸买入，追踪自选钱包，查看多源共振。服务在服务器持续运行，有新信号时通过 Telegram Bot 发到私聊。
+**球球雷达是一个基于 OKX Onchain OS 的本地网页。** 在浏览器中，你可以在 BSC、Base 和 X Layer 扫描发射台新币，筛选聪明钱、KOL 和巨鲸买入，追踪自选钱包，查看多源共振。服务在服务器持续运行，有新信号时通过 Telegram Bot 发到私聊。
 
-[部署与配置](docs/DEPLOY.md) · [接入 Telegram](docs/DEPLOY.md#telegram) · [安装 Antigravity 插件](docs/DEPLOY.md#plugin) · [OKX Onchain OS](https://web3.okx.com/onchainos/dev-docs/home/developer-portal)
+[部署与配置](docs/DEPLOY.md) · [接入 Telegram](docs/DEPLOY.md#telegram) · [打开本地网页](docs/DEPLOY.md#local) · [OKX Onchain OS](https://web3.okx.com/onchainos/dev-docs/home/developer-portal)
 
-![Antigravity 插件三链资金雷达总览](docs/overview.png)
+![球球雷达网页总览](docs/overview.png)
 
-> 以下及上方图片均为实际插件在 MCP 测试宿主中的截图。币名、金额、地址和提醒数均为演示数据。
+> 本页截图来自本地网页。币名、金额、地址和提醒数均为演示数据。
 
 ## 四个模块如何工作
 
@@ -51,17 +51,17 @@
 
 ![地址池编辑、触发门槛和买家进度](docs/watch.png)
 
-### 在 Antigravity 侧栏里看
+### 窄屏浏览
 
-<img src="docs/sidebar.png" alt="球球雷达窄侧栏" width="350">
+<img src="docs/mobile.png" alt="球球雷达窄屏网页" width="350">
 
-支持整页和侧栏，可从右上角打开网页版全屏查看。收藏保存在客户端，沙箱禁用本地存储时仅本次有效。监控规则和推送记录由服务端保存，关闭插件后继续运行。
+网页会适应窗口宽度，点击右上角「全屏」可放大查看。收藏保存在当前浏览器中。服务器保存监控规则和推送记录，关闭网页后仍会继续监控。
 
 ## 部署入口
 
 1. 在 OKX Onchain OS Developer Portal 创建项目，开通所需行情接口。
 2. 将服务运行在 Python 3.11+ 的 Linux 主机。用 SSH 把本机 18766 端口转发到服务器回环地址 8766。
-3. 浏览器打开 `http://127.0.0.1:18766/`，或者安装仓库中的 Antigravity 插件。
+3. 保持 SSH 隧道连接，在浏览器打开 [http://localhost:18766/](http://localhost:18766/)。
 4. 可选接入 Telegram，先确认私聊对象再启用推送。
 
 **[按步骤安装、验证、升级与排错 →](docs/DEPLOY.md)**
