@@ -17,6 +17,7 @@ const key = (r) =>
       r.t,
       r.kind.replace(/[^123a-zA-Z]/g, "") || r.n,
       r.goal || 0,
+      ["自选地址", "早鸟组", "同题材快打组"].indexOf(r.kind),
       r.usd || 0,
     ].join("-"),
   asset = (r) => r.c + "-" + r.a;
@@ -61,7 +62,19 @@ async function request(body) {
 }
 function render() {
   if (!data) return;
-  const cfg = data.watch,
+  const name = $("pool").value,
+    cfg = {
+      ...(data.watch.pools?.[name] ||
+        (name === "自选地址" && !data.watch.pools
+          ? data.watch
+          : {
+              wallets: {},
+              count: name === "早鸟组" ? 2 : 3,
+              seconds: name === "同题材快打组" ? 300 : 120,
+            })),
+      version: data.watch.version,
+    },
+    total = Object.keys(data.watch.wallets).length,
     mine = mode === "watch",
     history = mode === "history",
     has = Object.keys(cfg.wallets).length;
@@ -69,7 +82,7 @@ function render() {
   const fresh = (c) => data.now - (data.feeds[c]?.t || 0) < 90;
   const ok =
     ids.every(fresh) &&
-    (!has || ids.every((c) => data.now - (data.checked[c] || 0) < 60));
+    (!total || ids.every((c) => data.now - (data.checked[c] || 0) < 60));
   $("health").textContent = ok ? "采集正常" : "等待更新";
   $("health").className = ok ? "ok" : "";
   $("times").textContent = ids
@@ -81,12 +94,14 @@ function render() {
     )
     .join("　");
   const all = ids.flatMap((c) => data.feeds[c]?.rows || []),
-    groups = data.groups.filter((g) => ids.includes(g.c)),
+    groups = data.groups.filter(
+      (g) => ids.includes(g.c) && (!mine || g.kind === name),
+    ),
     events = data.events.filter((e) => ids.includes(e.c));
   $("stats").innerHTML = [
     ["平台记录", all.length],
     ["近 1 小时", all.filter((r) => data.now - r.t < 3600).length],
-    ["监控地址", has],
+    ["监控地址", total],
     ["窗口内合约", groups.length],
     [
       "近 30 分钟推送",
@@ -191,7 +206,9 @@ function render() {
           (x === r ? "chosen" : "") +
           '" data-key="' +
           key(x) +
-          '"><span><i class="' +
+          '"><span>' +
+          logo(x) +
+          '<i class="' +
           slug[x.c] +
           '"></i>' +
           esc(x.s) +
@@ -235,6 +252,7 @@ function render() {
   }
   $("detail").innerHTML =
     '<div class="split"><h2>' +
+    logo(r) +
     esc(r.s) +
     '</h2><button class="pill alt" id="fav">' +
     (stars.has(asset(r)) ? "★ 已收藏" : "☆ 收藏") +
@@ -275,7 +293,7 @@ function render() {
           '<button class="wallet" data-copy="' +
           a +
           '">' +
-          esc(cfg.wallets[a] || "") +
+          esc(data.watch.wallets[a] || "") +
           " " +
           a +
           "</button>",
@@ -331,6 +349,7 @@ $("rules").onsubmit = async (e) => {
   try {
     const res = await request({
       version,
+      pool: $("pool").value,
       lines: $("lines").value,
       count: +$("count").value,
       seconds: +$("seconds").value,
@@ -352,6 +371,18 @@ async function load() {
     const d = await request();
     if (id !== seq) return;
     if (!d.watch) throw Error();
+    if (
+      !data &&
+      d.watch.pools?.["早鸟组"] &&
+      !Object.keys(d.watch.pools["自选地址"].wallets).length
+    )
+      $("pool").value = "早鸟组";
+    for (const r of [
+      ...Object.values(d.feeds).flatMap((f) => f.rows),
+      ...d.groups,
+      ...d.events,
+    ])
+      r.icon = d.icons?.[asset(r)] || "";
     data = d;
     render();
   } catch {
@@ -373,3 +404,32 @@ function begin() {
 }
 if (window.qqReady) window.qqReady.then(begin);
 else begin();
+
+function logo(r) {
+  return r.icon && /^[a-zA-Z0-9+/=]+$/.test(r.icon)
+    ? '<img class="coin" src="data:image/webp;base64,' + r.icon + '" alt="">'
+    : "";
+}
+$("pool").onchange = () => {
+  dirty = false;
+  version = -1;
+  selected = "";
+  $("result").textContent = "";
+  render();
+};
+$("rules").addEventListener("input", () => {
+  $("pool").disabled = true;
+});
+$("rules").addEventListener("submit", () => {
+  $("pool").disabled = false;
+});
+if (window.qqReady) $("wide").textContent = "网页版 ↗";
+$("wide").onclick = async () => {
+  try {
+    if (window.qqOpen) await window.qqOpen();
+    else if (document.fullscreenElement) await document.exitFullscreen();
+    else await document.documentElement.requestFullscreen();
+  } catch {
+    notice("请在浏览器打开 http://127.0.0.1:18766/");
+  }
+};

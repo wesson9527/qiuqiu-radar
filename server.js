@@ -11,7 +11,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 const uri = "ui://qiuqiu-radar/desk.html",
   mimeType = "text/html;profile=mcp-app",
-  version = "2.0.0";
+  version = "2.1.0";
 const resource = {
   uri,
   mimeType,
@@ -76,6 +76,10 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
         additionalProperties: false,
         required: ["lines", "seconds", "count", "version"],
         properties: {
+          pool: {
+            type: "string",
+            enum: ["自选地址", "早鸟组", "同题材快打组"],
+          },
           lines: { type: "string", maxLength: 4000 },
           seconds: { type: "integer", minimum: 30, maximum: 900 },
           count: { type: "integer", minimum: 2, maximum: 20 },

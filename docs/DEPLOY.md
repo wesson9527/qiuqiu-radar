@@ -1,6 +1,6 @@
 # 从零部署 Qiuqiu Radar
 
-推荐单用户部署。以下以 Debian 12、Python 3.11、systemd 和 macOS 客户端为例。浏览器只需 SSH，Antigravity 插件还需要 Node.js 22、npm 和 Bash。服务端只用 Python 标准库。
+推荐单用户部署。以下以 Debian 12、Python 3.11、systemd 和 macOS 客户端为例。浏览器只需 SSH，Antigravity 插件还需要 Node.js 22、npm 和 Bash。服务端用 Python 标准库采集，Pillow 负责生成头像缩略图。
 
 ## 1. 获取 OKX Onchain OS 凭据
 
@@ -23,7 +23,7 @@
 
 ```bash
 sudo apt-get update
-sudo apt-get install -y git python3 curl
+sudo apt-get install -y git python3 python3-pil curl
 git clone https://github.com/wesson9527/qiuqiu-radar.git
 cd qiuqiu-radar
 python3 app/test_radar.py
@@ -56,7 +56,7 @@ ssh -NT -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 \
   -L 127.0.0.1:18766:127.0.0.1:8766 user@your-server
 ```
 
-浏览器打开 [球球雷达](http://127.0.0.1:18766/)。点击 X Layer 核对单链视图。打开「地址监控」，每行填一个 0x 开头、后接 40 位十六进制字符的钱包地址，可用空格附加最多 32 字的备注。保存后约 15–60 秒查看三链查询状态。至少需要与门槛相同数量的地址。名单同时用于三链，按链分别计数。保存会重置买入窗口，过往提醒按原保留期展示。断开隧道只影响本地查看。
+浏览器打开 [球球雷达](http://127.0.0.1:18766/)。点击 X Layer 核对单链视图。打开「地址监控」，每行填一个 0x 开头、后接 40 位十六进制字符的钱包地址，可用空格附加最多 32 字的备注。保存后约 15–60 秒查看三链查询状态。每组单独设置窗口和门槛，三组合计最多 20 个不同钱包。至少需要与门槛相同数量的地址。名单同时用于三链，按链分别计数。保存会重置买入窗口，过往提醒按原保留期展示。断开隧道只影响本地查看。
 
 <a id="telegram"></a>
 ## 4. 接入 Telegram Bot
@@ -96,6 +96,8 @@ chmod +x "$dest/bin/radar"
 ```
 
 本项目使用 Antigravity 的 MCP Apps 面板入口。保持第 3 步的隧道连接，重新加载插件或重启 Antigravity，打开「球球雷达」。检查平台信号、地址监控与侧栏宽度。若客户端没有发现此插件目录，请按客户端的插件导入功能选择构建后的 plugin 目录；不支持 MCP Apps 的客户端可使用浏览器面板。
+
+插件顶部提供网页版按钮。宿主声明支持全屏时还会提供全屏入口。浏览器可用面板的全屏按钮。头像从 OKX 静态域名加载并在服务内缓存，初次启动请等待缩略图生成。缺图或未安装 Pillow 时显示首字。
 
 插件优先访问 127.0.0.1:18766。可选在插件进程环境设置 QIUQIU_SSH 为自己的 SSH 配置别名，隧道不可用时会通过免交互 SSH 在服务端执行 curl。仅在自己信任的主机上启用。插件不需要 OKX 或 Telegram 密钥。
 

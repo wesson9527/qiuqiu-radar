@@ -1,7 +1,7 @@
 {
   "name": "qiuqiu-radar",
   "displayName": "球球雷达",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "OKX Onchain OS 三链资金雷达，支持 BSC、Base 和 X Layer 的平台信号、自选地址集中买入与 Telegram 提醒。",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [

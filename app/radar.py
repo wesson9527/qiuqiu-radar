@@ -1,3 +1,4 @@
+import logos
 from source import CHAINS, signals, buys
 import threading, time, json, html, os, re, urllib.request, math
 from pathlib import Path
@@ -39,7 +40,16 @@ def number(n):
     return v if math.isfinite(v) else 0
 
 
+def pools(cfg):
+    return cfg.get("pools") or {
+        "自选地址": {k: cfg[k] for k in ("wallets", "count", "seconds", "since")}
+    }
+
+
 def configure(body):
+    name_id = body.get("pool", "自选地址")
+    if name_id not in ("自选地址", "早鸟组", "同题材快打组"):
+        raise ValueError()
     wallets = {}
     for line in body["lines"].splitlines():
         if not line.strip():
@@ -56,16 +66,26 @@ def configure(body):
         old = state["watch"]
         if old["version"] != body["version"]:
             raise RuntimeError()
+        updated = {
+            **pools(old),
+            name_id: dict(wallets=wallets, count=n, seconds=sec, since=now() + 1),
+        }
+        union = {
+            a: name for pool in updated.values() for a, name in pool["wallets"].items()
+        }
+        if len(union) > 20:
+            raise ValueError()
         state.update(
             watch=dict(
                 version=old["version"] + 1,
-                wallets=wallets,
-                count=n,
-                seconds=sec,
-                since=now() + 1,
+                pools=updated,
+                wallets=union,
+                since=min(x["since"] for x in updated.values()),
+                seconds=updated["自选地址"]["seconds"],
+                count=updated["自选地址"]["count"],
             ),
             checked={},
-            trades=[],
+            trades=[r for r in state["trades"] if r["w"] in union],
         )
         save()
 
@@ -74,6 +94,7 @@ def normalize(c, x):
     tok = x["token"]
     return dict(
         c=c,
+        logo=tok.get("logo", ""),
         a=tok["tokenAddress"].lower(),
         s=str(tok.get("symbol") or "?")[:42],
         t=int(x["timestamp"]) // 1000,
@@ -94,6 +115,12 @@ def normalize(c, x):
 
 
 def group(trades, cfg, t):
+    if "pools" in cfg:
+        return [
+            dict(g, kind=name, pool=name)
+            for name, p in pools(cfg).items()
+            for g in group(trades, p, t)
+        ]
     groups = {}
     for r in sorted(trades, key=lambda r: r["t"], reverse=True):
         if (
@@ -131,7 +158,8 @@ def register(r):
     if any(
         e["c"] == r["c"]
         and e["a"] == r["a"]
-        and ("goal" in e) == ("goal" in r)
+        and e.get("pool", "自选地址" if "goal" in e else "")
+        == r.get("pool", "自选地址" if "goal" in r else "")
         and t - e["at"] < 1800
         for e in state["events"]
     ):
@@ -140,7 +168,11 @@ def register(r):
 
 
 def deliver(e):
-    title = str(e["seconds"]) + " 秒集中买入" if "goal" in e else "OKX · " + e["kind"]
+    title = (
+        e["kind"] + " · " + str(e["seconds"]) + " 秒集中买入"
+        if "goal" in e
+        else "OKX · " + e["kind"]
+    )
     amount = " · $" + format(e["usd"], ",.0f") if "usd" in e else ""
     cap = (
         "$" + str(round(e["cap"] / 1000, 1)).removesuffix(".0") + "K"
@@ -226,7 +258,7 @@ def scan(c, cfg):
             )
         state["trades"] = sorted(seen.values(), key=lambda r: -r["t"])
         for g in group(state["trades"], cfg, t):
-            if g["c"] == c and g["n"] >= cfg["count"]:
+            if g["c"] == c and g["n"] >= g["goal"]:
                 register(g)
         state["checked"][c] = t
         save()
@@ -302,6 +334,13 @@ class Handler(BaseHTTPRequestHandler):
                     events=[e for e in state["events"] if t - e["at"] < 86400][:100],
                     push=os.getenv("PUSH") == "1",
                 )
+                icons = {}
+                for c, f in data["feeds"].items():
+                    for r in f["rows"]:
+                        logo = logos.lookup(r.get("logo"))
+                        if logo:
+                            icons[c + "-" + r["a"]] = logo
+                data["icons"] = icons
                 payload = json.dumps(data, ensure_ascii=False).encode()
             return self.send(payload)
         m = {
@@ -335,6 +374,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
+    logos.start()
     server = ThreadingHTTPServer(("127.0.0.1", int(os.getenv("PORT", "8766"))), Handler)
     threading.Thread(target=poll, daemon=True).start()
     if os.getenv("PUSH") == "1":

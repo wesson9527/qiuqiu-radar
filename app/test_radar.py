@@ -55,3 +55,23 @@ def test():
 if __name__ == "__main__":
     test()
     print("OK")
+
+
+def test_separate_groups():
+    wallets = ["0x" + str(i) * 40 for i in (1, 2, 3, 4, 5)]
+    cfg = {
+        "pools": {
+            "早鸟组": dict(wallets=wallets[:2], count=2, seconds=120, since=0),
+            "同题材快打组": dict(wallets=wallets[2:], count=3, seconds=300, since=0),
+        }
+    }
+    trades = [
+        dict(w=a, c="56", a="0x" + "f" * 40, s="demo", cap=10000, t=ts)
+        for a, ts in zip(wallets, [301, 180, 301, 150, 1])
+    ]
+    results = {g["pool"]: g["n"] for g in r.group(trades, cfg, 301)}
+    assert results == {"早鸟组": 1, "同题材快打组": 3}
+
+
+if __name__ == "__main__":
+    test_separate_groups()
