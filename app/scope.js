@@ -130,13 +130,25 @@ function drawRadar(rows, sel) {
     if (!best || penalty >= 100) continue;
     const { x, y, box, side } = best;
     taken.push(box);
-    const color = r.goal
-      ? "#eee"
-      : r.kind.includes("聪明钱")
+    const color = r.fusion
+      ? r.level === 3
         ? "#bdff39"
-        : r.kind.includes("KOL")
-          ? "#68cdff"
-          : "#ffb768";
+        : "#68cdff"
+      : r.launch
+        ? r.kind === "量价信号"
+          ? "#bdff39"
+          : r.kind.includes("待核")
+            ? "#68cdff"
+            : r.kind === "风险异动"
+              ? "#ffb768"
+              : "#adb7b2"
+        : r.goal
+          ? "#eee"
+          : r.kind.includes("聪明钱")
+            ? "#bdff39"
+            : r.kind.includes("KOL")
+              ? "#68cdff"
+              : "#ffb768";
     const ico =
       r.icon && /^[a-zA-Z0-9+/=]+$/.test(r.icon)
         ? '<img src="data:image/webp;base64,' + r.icon + '" alt="">'
@@ -149,7 +161,7 @@ function drawRadar(rows, sel) {
       capK(r.cap) +
       " · " +
       r.n +
-      " 个地址";
+      (r.launch ? " 笔买入" : " 个地址");
     items.push(
       '<button style="--x:' +
         x +

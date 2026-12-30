@@ -6,7 +6,9 @@
 
 打开 [Onchain OS Developer Portal 指南](https://web3.okx.com/onchainos/dev-docs/home/developer-portal)，按提示登录开发者门户、创建项目并生成用于 Open API 的 API Key。保存 API Key、Secret Key 和创建时设定的 Passphrase。请使用 Web3 行情接口凭据。无需交易所交易权限、钱包助记词或私钥。
 
-确认项目能访问 [Signal List](https://web3.okx.com/onchainos/dev-docs/market/market-signal-list) 和 [Address Tracker Trades](https://web3.okx.com/onchainos/dev-docs/market/market-portfolio-address-tracker-trades)。若启用 IP 白名单，填写服务器公网出口 IP。检查套餐额度和接口限流。默认三条链合计约 6 次平台查询/分钟，启用地址池后另增加约 12 次查询/分钟。实际以网络和 OKX 统计为准。
+确认项目能访问 [Signal List](https://web3.okx.com/onchainos/dev-docs/market/market-signal-list) 和 [Address Tracker Trades](https://web3.okx.com/onchainos/dev-docs/market/market-portfolio-address-tracker-trades)。若启用 IP 白名单，填写服务器公网出口 IP。检查套餐额度和接口限流。服务端将 OKX 请求启动间隔限制为至少 1.08 秒。启用全模块时需留意配额。目标轮询间隔为发射台 25 秒、聪明钱 30 秒、地址池 15 秒。请求排队、限流与网络耗时会延长实际间隔。
+
+发射台还需要 [Trenches tokenList](https://web3.okx.com/ja/onchainos/dev-docs/market/market-memepump-get-token-list)、price-info 和 [token advanced-info](https://web3.okx.com/zh-hans/onchainos/dev-docs/market/market-token-advanced-info)。程序使用 X 的公开 oEmbed 接口核对原帖，通过 GoPlus token_security 查询候选代币的税和蜜罐标记。发送给这两个补充接口的分别为公开原帖路径和公开代币合约，不传钱包名单或 API 密钥。接口无结果会保留待核状态。
 
 | 配置项 | 填写内容 |
 |---|---|
@@ -27,6 +29,7 @@ sudo apt-get install -y git python3 python3-pil curl
 git clone https://github.com/wesson9527/qiuqiu-radar.git
 cd qiuqiu-radar
 python3 app/test_radar.py
+python3 app/test_strategy.py
 id qiuqiu >/dev/null 2>&1 || sudo useradd --system --no-create-home --shell /usr/sbin/nologin qiuqiu
 sudo install -d -m 755 /opt/qiuqiu
 sudo install -m 644 app/*.py app/*.html app/*.js app/*.css app/*.svg /opt/qiuqiu/
@@ -40,12 +43,12 @@ sudoedit /etc/qiuqiu.env
 ```bash
 sudo systemctl daemon-reload
 sudo systemctl enable --now qiuqiu-os
-sleep 15
+sleep 45
 sudo systemctl is-active qiuqiu-os
 curl -fsS http://127.0.0.1:8766/data | python3 -c 'import json,sys; d=json.load(sys.stdin); print({c:(len(f["rows"]),d["now"]-f["t"]) for c,f in d["feeds"].items()})'
 ```
 
-结果应含 56、8453、196。每个值分别表示记录数和距上次成功采集的秒数。没有新信号时记录时间可能很早。服务只绑定 127.0.0.1，状态在 /var/lib/qiuqiu/state.json，由服务账户管理。切勿直接暴露 8766 或使用公开反向代理，能连接端口的本机进程可读取并修改名单。
+结果应含 56、8453、196。也可在网页查看发射台扫描数和待核原因。每个值分别表示记录数和距上次成功采集的秒数。没有新信号时记录时间可能很早。服务只绑定 127.0.0.1，状态在 /var/lib/qiuqiu/state.json，由服务账户管理。切勿直接暴露 8766 或使用公开反向代理，能连接端口的本机进程可读取并修改名单。
 
 ## 3. 从电脑连接
 
@@ -56,7 +59,7 @@ ssh -NT -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 \
   -L 127.0.0.1:18766:127.0.0.1:8766 user@your-server
 ```
 
-浏览器打开 [球球雷达](http://127.0.0.1:18766/)。点击 X Layer 核对单链视图。打开「地址监控」，每行填一个 0x 开头、后接 40 位十六进制字符的钱包地址，可用空格附加最多 32 字的备注。保存后约 15–60 秒查看三链查询状态。每组单独设置窗口和门槛，三组合计最多 20 个不同钱包。至少需要与门槛相同数量的地址。名单同时用于三链，按链分别计数。保存会重置买入窗口，过往提醒按原保留期展示。断开隧道只影响本地查看。
+浏览器打开 [球球雷达](http://127.0.0.1:18766/)。点击 X Layer 核对单链视图。打开「我的地址池」，每行填一个 0x 开头、后接 40 位十六进制字符的钱包地址，可用空格附加最多 32 字的备注。保存后约 15–60 秒查看三链查询状态。每组单独设置窗口和门槛，三组合计最多 20 个不同钱包。至少需要与门槛相同数量的地址。名单同时用于三链，按链分别计数。保存会重置买入窗口，过往提醒按原保留期展示。断开隧道只影响本地查看。
 
 <a id="telegram"></a>
 ## 4. 接入 Telegram Bot

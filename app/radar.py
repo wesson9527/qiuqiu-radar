@@ -1,3 +1,4 @@
+import strategy as st
 import logos
 from source import CHAINS, signals, buys
 import threading, time, json, html, os, re, urllib.request, math
@@ -25,6 +26,16 @@ state = (
 )
 
 
+state.setdefault("policy", dict(st.DEFAULT))
+state.setdefault("evidence", [])
+state.setdefault("first", {})
+launch = {}
+samples = {}
+meta = {}
+checks = {}
+posts = {}
+
+
 def save():
     tmp = file.with_suffix(".tmp")
     tmp.write_text(json.dumps(state, ensure_ascii=False, allow_nan=False))
@@ -47,6 +58,29 @@ def pools(cfg):
 
 
 def configure(body):
+    if "policy" in body:
+        p = body["policy"]
+        limits = dict(
+            cap=(1, 1000000),
+            age=(0, 87600),
+            amount=(0, 10000000),
+            buyers=(1, 1000),
+            sold=(0, 100),
+        )
+        if any(
+            type(p[k]) != int or not lo <= p[k] <= hi for k, (lo, hi) in limits.items()
+        ):
+            raise ValueError()
+        with lock:
+            if p["version"] != state["policy"]["version"]:
+                raise RuntimeError()
+            state["policy"] = dict({k: p[k] for k in limits}, version=p["version"] + 1)
+            state["evidence"] = [
+                r for r in state["evidence"] if r.get("launch") or r.get("goal")
+            ]
+            classify(False)
+            save()
+        return
     name_id = body.get("pool", "自选地址")
     if name_id not in ("自选地址", "早鸟组", "同题材快打组"):
         raise ValueError()
@@ -149,6 +183,43 @@ def group(trades, cfg, t):
     return list(groups.values())
 
 
+def record(r):
+    t = now()
+    if r["t"] < start:
+        return
+    if not 0 <= t - r["t"] <= 300:
+        return
+    src = r.get("pool", "平台")
+    state["evidence"] = [
+        e
+        for e in state["evidence"]
+        if t - e["t"] <= 300
+        and (e["c"], e["a"], e.get("pool", "平台")) != (r["c"], r["a"], src)
+    ]
+    state["evidence"].append(r)
+    joins = st.combine(state["evidence"], t)
+    hit = next((x for x in joins if x["c"] == r["c"] and x["a"] == r["a"]), None)
+    if hit:
+        register(hit)
+    else:
+        register(r)
+
+
+def classify(push=True):
+    for c, f in state["feeds"].items():
+        for r in sorted(f["rows"], key=lambda r: r["t"]):
+            r["born"] = meta.get((c, r["a"]), {}).get("born") or r.get("born") or 0
+            r["issues"] = st.smart(r, state["policy"])
+            if (
+                not r["issues"]
+                and push
+                and not r.get("handled")
+                and start <= r["t"] <= now()
+            ):
+                r["handled"] = True
+                record(r)
+
+
 def register(r):
     if os.getenv("PUSH") != "1":
         return
@@ -180,6 +251,19 @@ def deliver(e):
         else "未知"
     )
     msg = f"<b>{html.escape(e['s'])} · {CHAINS[e['c']]}</b>　市值 {cap}\n{title} · {e['n']} 个地址{amount}\n<code>{e['a']}</code>"
+    if e.get("launch"):
+        msg = f"<b>{html.escape(e['s'])} · {CHAINS[e['c']]}</b>　市值 {cap}\n发射台 · {e['kind']} · 估算新增买入 {e['n']} 笔{amount}\n<code>{e['a']}</code>"
+        msg += "\n" + html.escape(
+            " · ".join(e["fail"] + e["missing"]) or "原帖匹配 · 样本内首发"
+        )
+    elif e.get("fusion"):
+        msg = (
+            f"<b>{html.escape(e['s'])} · {CHAINS[e['c']]}</b>　市值 {cap}\n★ {e['kind']} · 5 分钟内\n"
+            + " + ".join(x["kind"] for x in e["evidence"])
+            + "\n<code>"
+            + e["a"]
+            + "</code>"
+        )
     if "goal" in e:
         msg += "\n" + "、".join(
             html.escape(state["watch"]["wallets"].get(a) or a[:8]) for a in e["wallets"]
@@ -259,7 +343,7 @@ def scan(c, cfg):
         state["trades"] = sorted(seen.values(), key=lambda r: -r["t"])
         for g in group(state["trades"], cfg, t):
             if g["c"] == c and g["n"] >= g["goal"]:
-                register(g)
+                record(g)
         state["checked"][c] = t
         save()
 
@@ -287,9 +371,18 @@ def poll():
                             and address(x["token"]["tokenAddress"])
                         ]
                         with lock:
+                            old = {
+                                (x["t"], x["a"], x["kind"]): x
+                                for x in state["feeds"].get(c, {}).get("rows", [])
+                            }
+                            for r in rows:
+                                before = old.get((r["t"], r["a"], r["kind"]), {})
+                                r.update(
+                                    handled=before.get("handled", False),
+                                    born=before.get("born", 0),
+                                )
                             state["feeds"][c] = dict(t=now(), rows=rows)
-                            for r in sorted(rows, key=lambda r: -r["t"]):
-                                register(r)
+                            classify()
                             state["events"] = [
                                 e for e in state["events"] if now() - e["at"] < 86400
                             ]
@@ -298,6 +391,148 @@ def poll():
                     print(c, custom, type(e).__name__, flush=True)
                 time.sleep(1.05)
         time.sleep(0.5)
+
+
+def launch_loop():
+    while True:
+        begin = now()
+        for c in CHAINS:
+            try:
+                found, quotes, miss = st.launches(c)
+                t = now()
+                with lock:
+                    first = state["first"]
+                    for a, x in found.items():
+                        born = int(x["createdTimestamp"]) // 1000
+                        meta.setdefault((c, a), {})["born"] = born
+                        post = st.postid(x)
+                        if post:
+                            k = c + ":" + post.split("/")[-1]
+                            first[k] = min(first.get(k, [born, a]), [born, a])
+                    state["first"] = {
+                        k: v for k, v in first.items() if t - v[0] < 86400
+                    }
+                    rows = []
+                    for a, x in found.items():
+                        post = st.postid(x)
+                        key = (c, a)
+                        try:
+                            r, snap = st.evaluate(
+                                c,
+                                a,
+                                x,
+                                quotes.get(a, {}),
+                                t,
+                                samples.get(key),
+                                bool(
+                                    post
+                                    and first[c + ":" + post.split("/")[-1]][1] == a
+                                ),
+                                meta[key]
+                                if t - meta[key].get("checked", 0) < 600
+                                else {},
+                                checks.get(key, ({}, 0))[0]
+                                if t - checks.get(key, ({}, 0))[1] < 300
+                                else {},
+                                posts.get(post, ("", 0))[0],
+                            )
+                        except (ValueError, KeyError, TypeError):
+                            continue
+                        if r:
+                            samples[key] = snap
+                            rows.append(r)
+                            if r["kind"] == "量价信号":
+                                record(r)
+                            elif r["kind"] in ("异动观察", "风险异动", "异动待核"):
+                                register(dict(r, pool="异动"))
+                    for k in list(samples):
+                        if t - samples[k]["t"] >= 90:
+                            del samples[k]
+                    launch[c] = dict(
+                        t=t,
+                        rows=rows,
+                        scanned=len(found),
+                        quoted=len(quotes),
+                        missing=miss,
+                    )
+                    classify()
+                    save()
+            except Exception as e:
+                print("launch", c, type(e).__name__, flush=True)
+        time.sleep(max(2, 25 - (now() - begin)))
+
+
+def enrich():
+    while True:
+        time.sleep(3)
+        t = now()
+        with lock:
+            candidates = [r for f in launch.values() for r in f["rows"]]
+            signals = [
+                r
+                for f in state["feeds"].values()
+                for r in f["rows"]
+                if not r.get("born") and not st.smart(r, dict(state["policy"], age=0))
+            ]
+            targets = sorted(signals, key=lambda r: -r["t"]) + sorted(
+                candidates,
+                key=lambda r: (bool(r["fail"]), not r["post"], -r["n"], -r["usd"]),
+            )
+            target = next(
+                (
+                    (r["c"], r["a"])
+                    for r in targets
+                    if t - meta.get((r["c"], r["a"]), {}).get("checked", 0) > 500
+                ),
+                None,
+            )
+            for k in list(meta):
+                if t - max(meta[k].get("born", 0), meta[k].get("checked", 0)) > 86400:
+                    del meta[k]
+        if target:
+            try:
+                info = st.advanced(*target)
+            except Exception:
+                info = {}
+            with lock:
+                info = {k: v for k, v in info.items() if v}
+                meta.setdefault(target, {}).update(
+                    **info, checked=now() if info else t - 450
+                )
+                classify()
+
+
+def audit():
+    while True:
+        time.sleep(2)
+        t = now()
+        with lock:
+            rows = [
+                r
+                for f in launch.values()
+                for r in f["rows"]
+                if not r["fail"] and r["post"]
+            ]
+        for r in sorted(rows, key=lambda r: (-r["n"], -r["usd"])):
+            post = r["post"]
+            key = (r["c"], r["a"])
+            if t - posts.get(post, ("", 0))[1] > 600:
+                try:
+                    text = st.posttext(post)
+                except Exception:
+                    text = ""
+                posts[post] = (text, t if text else t - 480)
+            if t - checks.get(key, ({}, 0))[1] > 240:
+                try:
+                    tax = st.security(*key)
+                except Exception:
+                    tax = {}
+                checks[key] = (tax, t)
+                break
+        for cache in (checks, posts):
+            for k in list(cache):
+                if t - cache[k][1] > 3600:
+                    del cache[k]
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -327,15 +562,17 @@ class Handler(BaseHTTPRequestHandler):
             with lock:
                 t = now()
                 data = dict(
-                    state,
+                    {k: v for k, v in state.items() if k not in ("first", "evidence")},
                     now=t,
+                    launch=launch,
+                    joins=st.combine(state["evidence"], t),
                     groups=group(state["trades"], state["watch"], t),
                     trades=state["trades"][:60],
                     events=[e for e in state["events"] if t - e["at"] < 86400][:100],
                     push=os.getenv("PUSH") == "1",
                 )
                 icons = {}
-                for c, f in data["feeds"].items():
+                for c, f in list(data["feeds"].items()) + list(launch.items()):
                     for r in f["rows"]:
                         logo = logos.lookup(r.get("logo"))
                         if logo:
@@ -376,7 +613,8 @@ class Handler(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     logos.start()
     server = ThreadingHTTPServer(("127.0.0.1", int(os.getenv("PORT", "8766"))), Handler)
-    threading.Thread(target=poll, daemon=True).start()
+    for job in (poll, launch_loop, enrich, audit):
+        threading.Thread(target=job, daemon=True).start()
     if os.getenv("PUSH") == "1":
         threading.Thread(target=sender, daemon=True).start()
     server.serve_forever()

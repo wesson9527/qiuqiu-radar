@@ -28,7 +28,17 @@ def buys(c, wallets):
     )
 
 
+import threading
+
+_gate = threading.Lock()
+_last = 0.0
+
+
 def request(path, body=""):
+    global _last
+    with _gate:
+        time.sleep(max(0, 1.08 - (time.monotonic() - _last)))
+        _last = time.monotonic()
     t = (
         datetime.datetime.now(datetime.timezone.utc)
         .isoformat(timespec="milliseconds")

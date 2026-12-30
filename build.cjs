@@ -27,13 +27,14 @@ let html = read("desk.html")
 const code =
   `
 import {App} from '@modelcontextprotocol/ext-apps'
-const app=new App({name:'球球雷达',version:'2.1.0'},{},{autoResize:false})
+const app=new App({name:'球球雷达',version:'3.0.0'},{},{autoResize:false})
 window.qqRequest=async body=>{
- const res=await app.callServerTool({name:body?'save_qiuqiu_watch':'refresh_qiuqiu_radar',arguments:body||{}})
+ const res=await app.callServerTool({name:body?.policy?'save_qiuqiu_policy':body?'save_qiuqiu_watch':'refresh_qiuqiu_radar',arguments:body||{}})
  if(res.isError)throw Error()
  return res.structuredContent
 }
 window.qqOpen=async()=>{const res=await app.openLink({url:"http://127.0.0.1:18766/"});if(res?.isError)throw Error()}
+document.addEventListener('click',e=>{const a=e.target.closest('a[target]');if(a){e.preventDefault();app.openLink({url:a.href})}})
 window.qqReady=app.connect().then(()=>{
  const ctx=app.getHostContext()
  if(ctx?.availableDisplayModes?.includes('fullscreen')&&ctx?.displayMode!=='fullscreen'){

@@ -11,7 +11,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 const uri = "ui://qiuqiu-radar/desk.html",
   mimeType = "text/html;profile=mcp-app",
-  version = "2.1.0";
+  version = "3.0.0";
 const resource = {
   uri,
   mimeType,
@@ -48,7 +48,7 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
       name: "open_qiuqiu_radar",
       title: "球球雷达",
       description:
-        "打开球球雷达面板，查看 BSC、Base、X Layer 的 OKX 聚合买入与地址监控。",
+        "打开球球雷达面板，查看 BSC、Base、X Layer 的 发射台、聪明钱、地址池和共振。",
       inputSchema,
       annotations,
       _meta: {
@@ -66,6 +66,29 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
       description: "读取三链雷达快照",
       inputSchema,
       annotations,
+      _meta: { ui: { visibility: ["app"] } },
+    },
+    {
+      name: "save_qiuqiu_policy",
+      description: "保存聪明钱筛选与提醒条件",
+      inputSchema: {
+        type: "object",
+        required: ["policy"],
+        additionalProperties: false,
+        properties: {
+          policy: {
+            type: "object",
+            required: ["cap", "age", "amount", "buyers", "sold", "version"],
+            properties: Object.fromEntries(
+              ["cap", "age", "amount", "buyers", "sold", "version"].map((k) => [
+                k,
+                { type: "integer" },
+              ]),
+            ),
+          },
+        },
+      },
+      annotations: { readOnlyHint: false, openWorldHint: false },
       _meta: { ui: { visibility: ["app"] } },
     },
     {
@@ -150,10 +173,16 @@ server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
           },
         ],
       };
-    if (!["refresh_qiuqiu_radar", "save_qiuqiu_watch"].includes(params.name))
+    if (
+      ![
+        "refresh_qiuqiu_radar",
+        "save_qiuqiu_policy",
+        "save_qiuqiu_watch",
+      ].includes(params.name)
+    )
       throw Error();
     const data = await pull(
-      params.name === "save_qiuqiu_watch" ? params.arguments : null,
+      params.name !== "refresh_qiuqiu_radar" ? params.arguments : null,
     );
     return {
       content: [{ type: "text", text: data.ok ? "已保存" : "已更新" }],

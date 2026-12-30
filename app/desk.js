@@ -11,15 +11,17 @@ const esc = (v) =>
       ],
   );
 const key = (r) =>
-    [
-      r.c,
-      r.a,
-      r.t,
-      r.kind.replace(/[^123a-zA-Z]/g, "") || r.n,
-      r.goal || 0,
-      ["自选地址", "早鸟组", "同题材快打组"].indexOf(r.kind),
-      r.usd || 0,
-    ].join("-"),
+    r.launch && !r.at
+      ? "launch-" + asset(r)
+      : [
+          r.c,
+          r.a,
+          r.t,
+          r.kind.replace(/[^123a-zA-Z]/g, "") || r.n,
+          r.goal || 0,
+          ["自选地址", "早鸟组", "同题材快打组"].indexOf(r.kind),
+          r.usd || 0,
+        ].join("-"),
   asset = (r) => r.c + "-" + r.a;
 const short = (a) => a.slice(0, 7) + "…" + a.slice(-5),
   usd = (n) =>
@@ -29,7 +31,10 @@ const short = (a) => a.slice(0, 7) + "…" + a.slice(-5),
 const time = (t) =>
   new Date((t + 28800) * 1000).toISOString().slice(5, 19).replace("T", " ");
 let data,
-  mode = "market",
+  mode = "launch",
+  raw = false,
+  editing = false,
+  revision = -1,
   chain = "",
   filter = "",
   selected = "",
@@ -79,7 +84,11 @@ function render() {
     history = mode === "history",
     has = Object.keys(cfg.wallets).length;
   const ids = Object.keys(slug).filter((c) => !chain || slug[c] === chain);
-  const fresh = (c) => data.now - (data.feeds[c]?.t || 0) < 90;
+  const launch = mode === "launch",
+    fusion = mode === "join",
+    market = mode === "market";
+  const decks = launch ? data.launch : data.feeds;
+  const fresh = (c) => data.now - (decks[c]?.t || 0) < 90;
   const ok =
     ids.every(fresh) &&
     (!total || ids.every((c) => data.now - (data.checked[c] || 0) < 60));
@@ -88,9 +97,7 @@ function render() {
   $("times").textContent = ids
     .map(
       (c) =>
-        chainName[c] +
-        " " +
-        (fresh(c) ? time(data.feeds[c].t).slice(-8) : "未更新"),
+        chainName[c] + " " + (fresh(c) ? time(decks[c].t).slice(-8) : "未更新"),
     )
     .join("　");
   const all = ids.flatMap((c) => data.feeds[c]?.rows || []),
@@ -98,11 +105,54 @@ function render() {
       (g) => ids.includes(g.c) && (!mine || g.kind === name),
     ),
     events = data.events.filter((e) => ids.includes(e.c));
+  const pads = ids.flatMap((c) => data.launch[c]?.rows || []),
+    joins = data.joins.filter((r) => ids.includes(r.c)),
+    pass = all.filter((r) => !r.issues?.length);
+  const scanned = ids.reduce((n, c) => n + (data.launch[c]?.scanned || 0), 0);
+  const gaps = ids.flatMap((c) =>
+    (data.launch[c]?.missing || []).map((stage) => chainName[c] + " " + stage),
+  );
+  document.querySelector("h1").textContent = document.querySelector(
+    '[data-mode="' + mode + '"]',
+  ).textContent;
+  $("smart").hidden = !market;
+  if (!editing && revision !== data.policy.version) {
+    for (const k of fields) $(k).value = data.policy[k];
+    revision = data.policy.version;
+  }
+  $("raw").textContent = raw ? "看筛选结果" : "看原始记录";
+  $("coverage").textContent = launch
+    ? "扫描 " +
+      scanned +
+      " · 范围内 " +
+      pads.length +
+      " · 6 小时内 · 市值 ≤ $150K · 流动性 ≥ $3K" +
+      (gaps.length ? " · 未更新 " + gaps.join(" / ") : "")
+    : market
+      ? "OKX 原始 " +
+        all.length +
+        " · 通过 " +
+        pass.length +
+        " · 币龄待核 " +
+        all.filter((r) => r.issues?.includes("币龄待核")).length
+      : fusion
+        ? "最近 5 分钟 · 同链同合约 · 量价、聪明钱、地址池至少两类触发"
+        : mine
+          ? "各组分别计数 · 同一钱包只计一次"
+          : "";
+  document.querySelector(".keyline").innerHTML = launch
+    ? '<span class="lime">● 量价信号</span><span class="blue">● 待核</span><span class="warn">● 风险异动</span><span>○ 观察</span>'
+    : fusion
+      ? '<span class="lime">● 三源共振</span><span class="blue">● 双源共振</span>'
+      : '<span class="lime">● 聪明钱</span><span class="blue">● KOL</span><span class="warn">● 巨鲸</span><span>◎ 地址池</span>';
+  document.querySelector(".explain").textContent = launch
+    ? "越靠外，估算新增买入笔数越多 · 标签为市值"
+    : "越靠外，参与地址越多 · 标签为信号市值";
   $("stats").innerHTML = [
-    ["平台记录", all.length],
-    ["近 1 小时", all.filter((r) => data.now - r.t < 3600).length],
+    ["量价信号", pads.filter((r) => r.kind === "量价信号").length],
+    ["聪明钱通过", pass.length],
     ["监控地址", total],
-    ["窗口内合约", groups.length],
+    ["多源共振", joins.length],
     [
       "近 30 分钟推送",
       data.push === false
@@ -154,20 +204,28 @@ function render() {
   document
     .querySelectorAll("[data-chain]")
     .forEach((b) => b.classList.toggle("on", b.dataset.chain === chain));
-  $("label").textContent = mine
-    ? "集中买入"
-    : history
-      ? "最近 24 小时"
-      : mode === "star"
-        ? "收藏合约"
-        : "链上买入";
+  $("label").textContent = launch
+    ? "新币追踪"
+    : fusion
+      ? "共振排行"
+      : mine
+        ? "集中买入"
+        : history
+          ? "最近 24 小时"
+          : mode === "star"
+            ? "收藏合约"
+            : "链上买入";
   $("radarBox").hidden = history;
   $("filters").innerHTML = (
-    mine
-      ? ["", "已达标"]
-      : history
-        ? ["", "已发送", "未发送"]
-        : ["", "聪明钱", "KOL", "巨鲸"]
+    launch
+      ? ["", "量价信号", "待核", "异动"]
+      : fusion
+        ? ["", "2 源", "3 源"]
+        : mine
+          ? ["", "已达标"]
+          : history
+            ? ["", "已发送", "未发送"]
+            : ["", "聪明钱", "KOL", "巨鲸"]
   )
     .map(
       (f) =>
@@ -182,7 +240,32 @@ function render() {
     .join("");
   const q = $("search").value.trim().toLowerCase(),
     sort = $("sort").value;
-  let rows = (mine ? groups : history ? events : all)
+  const rank = (r) =>
+    r.level ||
+    {
+      量价信号: 6,
+      量价待核: 5,
+      异动观察: 4,
+      异动待核: 3,
+      风险异动: 2,
+      观察中: 1,
+    }[r.kind] ||
+    0;
+  let rows = (
+    launch
+      ? pads
+      : fusion
+        ? joins
+        : mine
+          ? groups
+          : history
+            ? events
+            : mode === "star"
+              ? [...pads, ...all]
+              : raw
+                ? all
+                : pass
+  )
     .filter(
       (r) =>
         (mode !== "star" || stars.has(asset(r))) &&
@@ -194,7 +277,14 @@ function render() {
               ? !!r.sent === (filter === "已发送")
               : r.kind.includes(filter))),
     )
-    .sort((a, b) => (b[sort] || 0) - (a[sort] || 0) || b.t - a.t);
+    .sort(
+      (a, b) =>
+        ((launch || fusion) && sort === "t"
+          ? rank(b) - rank(a) || (launch ? b.n - a.n : 0)
+          : 0) ||
+        (b[sort] || 0) - (a[sort] || 0) ||
+        b.t - a.t,
+    );
   const r = rows.find((x) => key(x) === selected) || rows[0];
   if (!history) drawRadar(rows, r);
   $("list").innerHTML =
@@ -218,7 +308,7 @@ function render() {
           time(x.t).slice(0, 11) +
           "</small></span><span>" +
           x.n +
-          " 地址<small>" +
+          (x.launch ? " 笔买入<small>" : " 地址<small>") +
           x.kind +
           '</small></span><span class="lime">' +
           capK(x.cap) +
@@ -231,7 +321,9 @@ function render() {
                 : "未发送"
             : x.goal
               ? x.n + " / " + x.goal
-              : usd(x.usd)) +
+              : x.fusion
+                ? "共振"
+                : usd(x.usd)) +
           "</small></span></button>",
       )
       .join("") ||
@@ -245,9 +337,13 @@ function render() {
           : "没有匹配的信号") +
       "</div>";
   if (!r) {
-    $("detail").innerHTML = mine
-      ? "同链同合约按钱包去重，单个地址多次买入只算一次。"
-      : "选择信号查看合约与参与地址";
+    $("detail").innerHTML = fusion
+      ? "尚无共振。只有通过筛选的独立来源才计入。"
+      : market
+        ? "可查看原始记录，核对未通过的条件。"
+        : mine
+          ? "同链同合约按钱包去重，单个地址多次买入只算一次。"
+          : "选择信号查看合约与参与地址";
     return;
   }
   $("detail").innerHTML =
@@ -269,24 +365,41 @@ function render() {
     '">复制 CA</button></div><div class="duo"><div><small>信号市值</small><b class="lime quote">' +
     capK(r.cap) +
     "</b></div><div><small>" +
-    (r.goal ? "触发进度" : "聚合买入额") +
+    (r.launch
+      ? "估算新增成交额"
+      : r.fusion
+        ? "独立来源"
+        : r.goal
+          ? "触发进度"
+          : "聚合买入额") +
     "</small><b>" +
-    (r.goal ? r.n + " / " + r.goal : usd(r.usd)) +
+    (r.fusion ? r.level + " / 3" : r.goal ? r.n + " / " + r.goal : usd(r.usd)) +
     '</b></div></div><div class="split"><strong>' +
     r.kind +
     " · " +
     r.n +
-    " 个地址</strong><small>" +
+    (r.launch ? " 笔买入</strong><small>" : " 个地址</strong><small>") +
     (r.goal
       ? r.seconds + " 秒窗口"
       : r.sold == null
         ? ""
         : "已卖出 " + Number(r.sold).toFixed(1) + "%") +
     "</small></div><p>" +
-    (r.goal
-      ? "名单内独立买家，按成交时间统计。"
-      : "OKX Onchain OS 聚合信号，每链最近 50 条。市值为接口快照，非实时报价。") +
-    "点击地址复制。</p>" +
+    (r.launch
+      ? launchInfo(r)
+      : r.fusion
+        ? r.evidence.map((e) => esc(e.kind) + " · " + time(e.t)).join("<br>")
+        : r.goal
+          ? "名单内独立买家，按成交时间统计。"
+          : "OKX · " +
+            (r.born
+              ? "触发币龄 " + ((r.t - r.born) / 3600).toFixed(1) + " 小时"
+              : "币龄待核") +
+            " · " +
+            (r.issues?.length
+              ? "未通过 " + esc(r.issues.join("、"))
+              : "通过筛选")) +
+    (r.wallets.length ? "<br>点击地址复制。</p>" : "</p>") +
     r.wallets
       .map(
         (a) =>
@@ -379,6 +492,8 @@ async function load() {
       $("pool").value = "早鸟组";
     for (const r of [
       ...Object.values(d.feeds).flatMap((f) => f.rows),
+      ...Object.values(d.launch).flatMap((f) => f.rows),
+      ...d.joins,
       ...d.groups,
       ...d.events,
     ])
@@ -393,6 +508,63 @@ async function load() {
 $("search").oninput = render;
 $("sort").onchange = render;
 $("refresh").onclick = load;
+function launchInfo(r) {
+  const d = r.delta;
+  return (
+    esc(r.pad) +
+    " · " +
+    Math.floor((r.t - r.born) / 60) +
+    " 分钟 · 流动性 " +
+    usd(r.liq) +
+    "<br>" +
+    (d
+      ? d.dt +
+        " 秒 · 涨跌 " +
+        d.pct.toFixed(1) +
+        "% · 低点反弹 " +
+        d.bounce.toFixed(1) +
+        "%<br>估算买入 " +
+        d.b +
+        " 笔 · 卖出 " +
+        d.s +
+        " 笔"
+      : "等待有效的相邻采样") +
+    "<br>按 OKX 滚动 1 小时数据估算。<br>" +
+    (r.fail.length
+      ? '<span class="warn">拦截 · ' + esc(r.fail.join("、")) + "</span><br>"
+      : "") +
+    (r.missing.length ? "待核 · " + esc(r.missing.join("、")) + "<br>" : "") +
+    (r.post
+      ? '<a class="lime" target="_blank" rel="noopener noreferrer" href="https://x.com/' +
+        esc(r.post) +
+        '">' +
+        (r.first ? "样本内首发" : "同帖跟随") +
+        " · 查看原帖 ↗</a><br>" +
+        esc(r.excerpt)
+      : "")
+  );
+}
+const fields = ["cap", "age", "amount", "buyers", "sold"];
+$("raw").onclick = () => {
+  raw = !raw;
+  filter = "";
+  selected = "";
+  render();
+};
+$("policy").oninput = () => (editing = true);
+$("policy").onsubmit = async (e) => {
+  e.preventDefault();
+  try {
+    const policy = Object.fromEntries(fields.map((k) => [k, +$(k).value]));
+    policy.version = revision;
+    if (!(await request({ policy })).ok) throw Error();
+    editing = false;
+    $("saved").textContent = "已同步服务器";
+    await load();
+  } catch {
+    $("saved").textContent = "保存失败，请刷新并检查其他窗口的修改";
+  }
+};
 function begin() {
   load();
   setInterval(() => {
